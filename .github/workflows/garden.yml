@@ -1,0 +1,56 @@
+name: Refresh public lab index
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lab-*.md'
+      - 'week-*.md'
+      - '.github/workflows/garden.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: garden-index
+  cancel-in-progress: false
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Index published entries
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          names = ["Turn a qubit", "Trust a bigger sample", "Undo a turn", "See interference", "Encode a pixel", "Pack two numbers", "Measure similarity", "Spot an edge", "Make a first guess", "Tune a quantum model", "Shrink an error", "Choose a step size", "Compare two models", "Add readout noise", "Find a memory limit", "Design a small study"]
+          files = sorted(p.name for p in Path('.').glob('*.md') if p.is_file() and not p.is_symlink())
+          labs = [f for f in files if re.fullmatch(r'lab-(0[1-9]|1[0-6])-[a-f0-9]{8}\.md',f)]
+          weeks = [f for f in files if re.fullmatch(r'week-\d{4}-\d\d-\d\d\.md',f)]
+          numbers = sorted(set(f[4:6] for f in labs))
+          def count(n,one,many):
+              return str(n)+' '+(one if n==1 else many)
+          rows = [f'**{len(numbers)} of 16 labs shared** · '+count(len(labs),'experiment','experiments')+' · '+count(len(weeks),'weekly summary','weekly summaries')]
+          if not labs and not weeks:
+              rows += ['', 'The first entries will appear here after review.']
+          if labs:
+              rows += ['', '### Experiments', '']
+              for num in numbers:
+                  links = [f'[Report {i}]({f})' for i,f in enumerate([v for v in labs if v[4:6]==num],1)]
+                  rows.append(f'- {num} · {names[int(num)-1]} · ' + ' · '.join(links))
+          if weeks:
+              rows += ['', '### Weekly notes', ''] + [f'- [Week of {f[5:15]}]({f})' for f in reversed(weeks)]
+          path = Path('README.md')
+          a,b = '<!-- garden:start -->','<!-- garden:end -->'
+          before,rest = path.read_text().split(a)
+          _,after = rest.split(b)
+          path.write_text(before+a+'\n'+'\n'.join(rows)+'\n'+b+after)
+          PY
+          if ! git diff --quiet -- README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Refresh published experiments and weekly notes" -- README.md
+            git push origin HEAD:main
+          fi
